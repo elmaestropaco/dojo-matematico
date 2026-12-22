@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="renovacion.css" />
   <link rel="stylesheet" href="pizarra.css" />
   <link rel="stylesheet" href="fichas.css" />
+  <link rel="stylesheet" href="taller.css" />
 </head>
 <body>
   <div class="theme-panel" aria-label="Selector de tema">
@@ -130,6 +131,8 @@
         </div>
 
         <div class="config-box" id="durationBox">
+          <label class="learning-inline">Tipo de práctica<select id="trainingMode"><option value="normal">Normal</option><option value="exam">Examen</option><option value="smart">Inteligente (individual)</option></select></label>
+          <p id="trainingNote" class="hint"></p><button id="forgetTraining" type="button" class="btn-mini" hidden>Borrar mi refuerzo</button>
           <label class="learning-inline">🎯 Final de la partida<select id="endConditionSelect"><option value="time">Por tiempo</option><option value="unlimited">Sin tiempo</option><option value="questions">Número de preguntas resueltas</option><option value="correct">Número de aciertos sin ver solución</option></select></label>
           <label class="learning-inline hidden" id="goalCountWrap">Objetivo<input id="goalCountInput" type="number" min="1" max="1000" value="10" /></label>
           <div class="inline-field duration-inline">
@@ -320,7 +323,7 @@
                 <input class="op-toggle" type="checkbox" data-op="subBorrow" />
                 <span class="op-name">➖ Restas con llevadas</span>
                 <select class="op-config-select digits-select" data-setting-op="subBorrow" data-setting-key="digits">
-                  <option value="1">1 cifra</option>
+                  <option value="1">1 cifra (ej. 13 − 6)</option>
                   <option value="2" selected>2 cifras</option>
                   <option value="3">3 cifras</option>
                   <option value="4">4 cifras</option>
@@ -759,7 +762,7 @@
   <div id="consentBanner" class="consent-banner hidden" role="dialog" aria-live="polite" aria-label="Aviso de privacidad">
     <p>
       🍪 Usamos analítica opcional para mejorar la app. Si aceptas, activamos Google Analytics.
-      Además, la app guarda en este dispositivo tus ajustes, el Cuadro de los Grandes Maestros y el historial de informes del anfitrión (localStorage). Puedes borrar los informes desde su panel. Las partidas online comparten nombres y progreso con la sala de Firebase.
+      En este dispositivo guardamos ajustes, clasificación, informes, problemas propios y refuerzo por nombre, además de archivos para jugar sin conexión. Puedes borrar el refuerzo y los informes desde sus paneles. En línea se comparten con la sala de Firebase los nombres, el progreso y la plantilla elegida.
     </p>
     <div class="consent-actions">
       <button id="acceptAnalyticsBtn" class="btn-mini" type="button">Aceptar analítica</button>
@@ -823,6 +826,10 @@
   <script src="fichas-pdf.js" charset="utf-8"></script>
   <script src="fichas-ui.js" charset="utf-8"></script>
   <script src="notacion.js" charset="utf-8"></script>
+  <script src="taller.js" charset="utf-8"></script>
+  <script src="practica.js" charset="utf-8"></script>
+  <script src="tablas-apoyos.js" charset="utf-8"></script>
+  <script src="instalar.js" defer></script>
   <script src="app.js" charset="utf-8"></script>
 </body>
 </html>

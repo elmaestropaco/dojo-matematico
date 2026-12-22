@@ -28,6 +28,7 @@ function bindLearningUI() {
   syncLearningControls();
 }
 function syncLearningControls() {
+  if(typeof syncTraining==='function')syncTraining();
   if (typeof syncDynamicsStatus === 'function') syncDynamicsStatus();
   const picker = document.getElementById('endConditionSelect'); if (!picker) return;
   picker.value = state.endCondition;
@@ -70,6 +71,7 @@ function checkLearningGoal(player) {
   if (value >= state.goalCount) finishGame();
 }
 function showProgressiveHint(playerId) {
+  if(state.examActive)return;
   const op = state.operationsByPlayer.get(playerId), player = state.players.find(p => p.id === playerId);
   if (!op || !player || !state.isRunning || isRoundPaused()) return;
   if ((op.hintStage || 0) >= 2) { state.hintPlayerId = playerId; revealHintSolution(); return; }
@@ -80,17 +82,24 @@ function showProgressiveHint(playerId) {
   document.getElementById('hintReading').innerHTML = `<p>${renderProblemText(learningQuestionText(op))}</p>${op.problem ? problemDiagramHtml(op) : op.diagram || ''}`;
   document.getElementById('hintContent').innerHTML = `<p><strong>Pista ${op.hintStage}:</strong> ${escapeHtml(op.hintStage === 1 ? first : second)}</p>`;
   if(globalThis.NinjaNotation)for(const id of ['hintReading','hintContent']){const el=document.getElementById(id);el.innerHTML=NinjaNotation.html(el.innerHTML,state);}
+  appendColumnSupport(op);
   document.getElementById('nextHintBtn').textContent = op.hintStage === 2 ? 'Ver solución' : 'Siguiente pista';
   if (!document.getElementById('hintDialog').open) document.getElementById('hintDialog').showModal();
   if (state.online?.active) updateOnlinePlayerProgress(player, { lastResult: 'hint', lastActionAt: Date.now() });
+}
+function markSolutionShown(player,op) {
+  if (op.solutionRevealed) return;
+  NinjaLearning.record(player, op, 'solution');
+  op.solutionRevealed = true; player.input = ''; player.streak = 0;
+  repaintPlayers();
+  if (state.online?.active) updateOnlinePlayerProgress(player,{lastResult:'hint',lastActionAt:Date.now()});
 }
 function revealHintSolution() {
   if (!state.isRunning || isRoundPaused()) { document.getElementById('hintDialog').close(); return; }
   const op = state.operationsByPlayer.get(state.hintPlayerId), player = state.players.find(p => p.id === state.hintPlayerId);
   if (!op || !player) return;
-  if (!op.solutionRevealed) NinjaLearning.record(player, op, 'solution');
-  op.solutionRevealed = true; player.input = ''; player.streak = 0;
-  document.getElementById('hintDialog').close(); repaintPlayers();
+  document.getElementById('hintDialog').close();
+  markSolutionShown(player,op);
 }
 function showErrorReview() {
   const errors = clonePlain(state.reviewErrors || []), container = document.getElementById('reviewContent');

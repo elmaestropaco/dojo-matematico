@@ -13,6 +13,8 @@ function initWorksheetUI(){
     <div class="sheet-selection-actions"><button id="sheetLoadGame" class="btn-mini" type="button">📥 Cargar selección y ajustes de la partida</button><button id="sheetSelectVisible" class="btn-mini" type="button">Marcar resultados</button><button id="sheetClearTypes" class="btn-mini" type="button">Quitar todos los tipos</button></div><label class="sheet-search-label">🔎 Buscar tipos<input id="sheetSearch" type="search" placeholder="Sumas, fracciones, ecuaciones, geometría…"></label><div id="sheetCatalog"></div><p id="sheetSummary" class="hint" aria-live="polite"></p><p id="sheetNotice" class="sheet-notice" role="status"></p>
     <div class="sheet-main-actions"><button id="sheetGenerate" class="btn-main" type="button">✨ Generar vista previa</button><button id="sheetPrint" class="btn-mini" type="button" disabled>📄 Imprimir / Guardar PDF</button><button id="sheetNewTab" class="btn-mini" type="button" disabled>Abrir ficha en otra pestaña</button></div><div id="sheetPreviewWrap" class="hidden"><p class="hint">La ficha impresa se adapta a A4. Las soluciones comienzan en una página nueva al final.</p><iframe id="sheetPreview" title="Vista previa de la ficha imprimible"></iframe></div>`;
   document.body.appendChild(dialog);
+  const visualOption=document.createElement('label');visualOption.className='sheet-check';visualOption.innerHTML='<input id="sheetVisualSteps" type="checkbox"> Añadir apoyos visuales en las soluciones de sumas, restas, multiplicaciones y divisiones exactas de naturales';
+  sheetEl('sheetSolutions').closest('label').after(visualOption);
   sheetEl('worksheetHomeBtn').addEventListener('click',()=>{if(!worksheetDraft)loadWorksheetFromGame();dialog.showModal();});
   sheetEl('sheetClose').addEventListener('click',()=>dialog.close());
   sheetEl('sheetLoadGame').addEventListener('click',()=>{loadWorksheetFromGame();sheetEl('sheetNotice').textContent='Selección y ajustes de la partida cargados. La partida no ha cambiado.';});
@@ -22,8 +24,14 @@ function initWorksheetUI(){
     const input=event.target;
     if(input.id==='sheetSearch')return;
     if(input.dataset.sheetPick){input.checked?worksheetDraft.selected.add(input.dataset.sheetPick):worksheetDraft.selected.delete(input.dataset.sheetPick);}
-    if(input.dataset.sheetField){const [kind,field]=input.dataset.sheetField.split(':');worksheetDraft.settings[kind][field]=Number(input.value);}
+    if(input.dataset.sheetField){const [kind,field]=input.dataset.sheetField.split(':');worksheetDraft.settings[kind][field]=Number(input.value);syncWorksheetPracticeControls();}
     if(input.dataset.sheetVariant)worksheetDraft.problemVariants[input.dataset.sheetVariant]=Number(input.value);
+    if(input.dataset.sheetTable==='mul'){
+      worksheetDraft.settings.mul.tableMode=1;
+      dialog.querySelector('[data-sheet-field="mul:tableMode"]').value='1';
+      syncWorksheetPracticeControls();
+    }
+    if(input.dataset.sheetTable){const key=input.dataset.sheetTable;worksheetDraft.settings[key].tablesMask=[...dialog.querySelectorAll(`[data-sheet-table="${key}"]:checked`)].reduce((n,e)=>n|(1<<(Number(e.value)-1)),0);const details=input.closest('details'),count=NinjaPractice.tables(worksheetDraft.settings[key].tablesMask).length;details.querySelector('summary').textContent=`Tablas concretas · ${count} seleccionadas`;details.querySelector('[data-table-notice]').textContent=count?'':'Selecciona al menos una tabla antes de generar la ficha.';}
     if(input.id==='sheetProblemMin'&&Number(input.value)>Number(sheetEl('sheetProblemMax').value))sheetEl('sheetProblemMax').value=input.value;
     if(input.id==='sheetProblemMax'&&Number(input.value)<Number(sheetEl('sheetProblemMin').value))sheetEl('sheetProblemMin').value=input.value;
     invalidateWorksheet();updateWorksheetSummary();
@@ -71,12 +79,17 @@ function renderWorksheetCatalog(){
   sheetEl('sheetCatalog').innerHTML=[...groups].map(([group,entries],i)=>`<details class="sheet-group" data-sheet-group="${i}"><summary>${esc(group)} <span class="sheet-group-count"></span></summary><div class="sheet-catalog-grid">${entries.map(entry=>{
     let fields='';const key=entry.id.slice(entry.id.indexOf(':')+1);
     if(entry.id.startsWith('calc:'))for(const select of document.querySelectorAll(`[data-setting-op="${key}"]`)){
-      const field=select.dataset.settingKey,title=fieldNames[field]||select.getAttribute('aria-label')||field;
+      const field=select.dataset.settingKey,title=field==='tableMode'?'Práctica de multiplicación':fieldNames[field]||select.getAttribute('aria-label')||field;
       fields+=`<label>${esc(title)}<select data-sheet-field="${esc(key+':'+field)}">${[...select.options].map(o=>`<option value="${esc(o.value)}" ${Number(o.value)===Number(worksheetDraft.settings[key][field])?'selected':''}>${esc(o.textContent)}</option>`).join('')}</select></label>`;
     }
     else{const variant=worksheetVariant(entry.id);if(variant){worksheetDraft.problemVariants[entry.id]=Number(worksheetDraft.problemSettings[variant.field]??-1);fields=`<label>Variedad<select data-sheet-variant="${esc(entry.id)}"><option value="-1">Todas</option>${variant.labels.map((v,i)=>`<option value="${i}" ${worksheetDraft.problemVariants[entry.id]===i?'selected':''}>${esc(v)}</option>`).join('')}</select></label>`;}}
+    if(entry.id==='calc:mul'||entry.id==='calc:divTables')fields+=practiceTablesHtml(key,worksheetDraft.settings[key],true);
     return`<article class="sheet-type" data-sheet-entry="${esc(entry.id)}"><label class="sheet-check"><input id="${entry.checkbox}" type="checkbox" data-sheet-pick="${esc(entry.id)}" ${worksheetDraft.selected.has(entry.id)?'checked':''}> ${esc(entry.label)}</label>${fields?`<details><summary>Ajustes de este tipo</summary><div class="sheet-type-fields">${fields}</div></details>`:''}</article>`;
   }).join('')}</div></details>`).join('');
+  syncWorksheetPracticeControls();
+}
+function syncWorksheetPracticeControls(){
+  for(const field of ['multiplicandMax','factorMax']){const select=document.querySelector(`[data-sheet-field="mul:${field}"]`);if(select)select.disabled=worksheetDraft.settings.mul.tableMode===1;}
 }
 function worksheetEntryMatches(entry){
   const source=sheetEl('sheetSource').value;if(source!=='ambos'&&!entry.id.startsWith(source==='calculo'?'calc:':'problem:'))return false;
@@ -101,7 +114,7 @@ function worksheetProblemConfig(id){
   const difficulty=sheetEl('sheetDifficulty').value,level=['facil','media','avanzada'].indexOf(difficulty)+1,classic=['suma','resta','multiplicacion','division'],combined=new Set([...document.querySelectorAll('[data-sheet-combine]:checked')].map(e=>e.dataset.sheetCombine));
   for(const op of classic){const enabled=classic.includes(key)?op===key:combined.has(op);base[op]={...base[op],enabled,difficulty,minDigits:low,maxDigits:high,digitMode:low===high?'fijas':'intervalo',carryMode:sheetEl('sheetCarry').value,operandDigits:{first:{minDigits:low,maxDigits:high},second:{minDigits:low,maxDigits:high}}};}
   if((key==='combinados'||key==='fracciones'&&sheetEl('sheetProblemMix').value==='combinados')&&combined.size<2)throw Error('Elige al menos dos operaciones para los problemas combinados.');
-  base._family=classic.includes(key)||key==='combinados'?'enteros':key;base._showDrawings=sheetEl('sheetDrawings').checked;base._aulaLevel=level;base._literacyLevel=level;
+  base._family=classic.includes(key)||key==='combinados'?'enteros':key;base._storyDigits=Math.min(3,high);base._showDrawings=sheetEl('sheetDrawings').checked;base._aulaLevel=level;base._literacyLevel=level;
   for(const field of ['_newDigits','_fractionNumerator','_fractionDenominator','_theoryDigits','_spaceDigits'])base[field]=Math.min(3,high);
   base._percentageMinDigits=low;base._percentageMaxDigits=high;base._measureMinDigits=low;base._measureMaxDigits=high;
   const variant=worksheetVariant(id);if(variant)base[variant.field]=worksheetDraft.problemVariants[id]??-1;
@@ -116,12 +129,7 @@ function worksheetCalculation(key,seed){
     if(key==='div'&&!state.decimalsEnabled&&state.operationSettings.div.divisorMax>state.operationSettings.div.dividendMax)throw Error('Estas cifras de dividendo y divisor requieren activar decimales o aumentar el dividendo.');
     return withSeededRandom(seed,()=>{
       for(let attempt=0;attempt<30;attempt++){
-        let op;
-        if(state.decimalsEnabled&&['addNoCarry','addCarry','subNoBorrow','subBorrow'].includes(key)){
-          const scale=10**state.decimalPlaces,digits=state.operationSettings[key].digits+state.decimalPlaces;
-          const raw=key==='addNoCarry'?generateAdditionNoCarry(digits):key==='addCarry'?generateAdditionWithCarry(digits):key==='subNoBorrow'?generateSubtractionNoBorrow(digits):generateSubtractionWithBorrow(digits);
-          const base={...raw,a:raw.a/scale,b:raw.b/scale,answer:raw.answer/scale};op=decorateOperation(state.allowNegative?withNegativeOperands(base):base);
-        }else op=createBaseOperation(key);
+        const op=createBaseOperation(key);
         op.skillKind=key;
         if(['div','divHard'].includes(op.kind)&&Number.isFinite(op.a)&&Number.isFinite(op.b)){
           const places=key==='divHard'?worksheetDraft.settings[key].maxDecimals:state.decimalsEnabled?state.decimalPlaces:0;
@@ -137,7 +145,7 @@ function worksheetNotation(){return NinjaNotation.options({multiplicationSymbol:
 function worksheetQuestion(op,format){return NinjaNotation.html(worksheetQuestionRaw(op,format),worksheetNotation());}
 function worksheetQuestionRaw(op,format){
   const esc=NinjaWorksheets.escape;
-  if(op.problem){const p=op.problem,diagram=NinjaReasoning.visual(p,sheetEl('sheetDrawings').checked);return`<p class="problem-question">${renderProblemText(p.text)}</p><div class="diagram">${diagram}</div>${op.choices?`<ol>${op.choices.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>`:''}${op.followUp?.problem?`<p class="problem-question">b) ${renderProblemText(op.followUp.problem.text)}</p>`:''}`;}
+  if(op.problem){const p=op.problem,diagram=NinjaReasoning.visual(p,sheetEl('sheetDrawings').checked);return`<p class="problem-question">${renderProblemText(p.text)}</p><div class="diagram">${diagram}</div>${op.choices?`<ol>${op.choices.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>`:''}${op.followUp?.problem?`<p class="problem-question">b) ${renderProblemText(op.followUp.problem.question||op.followUp.problem.text)}</p>`:''}`;}
   if(['add','sub','mul','div'].includes(op.kind)&&Number.isFinite(op.a)&&Number.isFinite(op.b)){
     const a=String(op.a).replace('.',','),b=String(op.b).replace('.',','),operand=op.b<0?`(${b})`:b,symbol={add:'+',sub:'−',mul:'×',div:'÷'}[op.kind];
     if(format==='vertical'&&op.kind==='div')return`<div class="long-division"><span>${esc(a)}</span><div class="divisor"><div>${esc(operand)}</div><small></small></div></div>`;
@@ -151,7 +159,7 @@ function worksheetQuestionRaw(op,format){
   const instruction=op.answerFormat==='roots'?'Halla las dos raíces reales (o indica la raíz doble).':op.answerFormat==='power'?'Expresa el resultado como una potencia con la misma base.':op.primeFactors?'Escribe el producto de factores primos.':op.answerFormat==='remainder'?'Indica cociente y resto.':op.comparison?'Escribe <, = o >.':op.inputHint?.replace(/Tecla.*$/i,'').replace(/tecla.*$/i,'')||'';
   return`<div class="math-question">${question}</div>${op.diagram?`<div class="diagram">${op.diagram}</div>`:''}${op.choices?`<ol>${op.choices.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>`:''}${instruction?`<p class="print-note">${esc(instruction)}</p>`:''}`;
 }
-function worksheetSolution(op){return NinjaNotation.html(worksheetSolutionRaw(op),worksheetNotation());}
+function worksheetSolution(op){const data=sheetEl('sheetVisualSteps').checked?NinjaPractice.model(op):null;return NinjaNotation.html(worksheetSolutionRaw(op)+(data?`<div class="column-support-print"><h4>Cálculo en columnas</h4>${data.steps.map((_,i)=>NinjaPractice.render(data,i)).join('')}</div>`:''),worksheetNotation());}
 function worksheetSolutionRaw(op){
   if(op.problem){const p=op.problem,answer=op.answerLabel??op.answerDisplay??(op.answerFraction?NinjaWorksheets.show(op.answerFraction):op.answerExact??op.answer);return`<ol class="problem-steps">${p.steps.map((s,i)=>`<li>${renderProblemText(s)}${p.calculations[i]?`<div>${renderProblemText(p.calculations[i])}</div>`:''}</li>`).join('')}</ol><p class="answer-final">Respuesta: ${renderProblemText(String(answer))} ${escapeHtml(p.unit||'')}</p>${op.followUp?.problem?`<h4>Apartado b)</h4>${worksheetSolution(op.followUp)}`:''}`;}
   const exact=NinjaWorksheets.arithmetic(op);
@@ -165,6 +173,10 @@ function worksheetSolutionRaw(op){
 function generateWorksheet(){
   try{
     const seed=crypto.getRandomValues(new Uint32Array(1))[0],random=NinjaWorksheets.random(seed),plan=NinjaWorksheets.plan(selectedWorksheetKeys(),Number(sheetEl('sheetQuantity').value),sheetEl('sheetDistribution').value,random),seen=new Set(),problemConfigs=new Map();
+    for(const key of ['mul','divTables']){
+      const cfg=worksheetDraft.settings[key];
+      if(selectedWorksheetKeys().includes('calc:'+key)&&(key==='divTables'||cfg.tableMode===1)&&!NinjaPractice.tables(cfg.tablesMask).length)throw Error('Selecciona al menos una tabla en '+OPERATION_LABELS[key]+'.');
+    }
     for(const key of new Set(plan))if(key.startsWith('problem:'))problemConfigs.set(key,worksheetProblemConfig(key));
     const items=NinjaWorksheets.ordered(plan.map((key,index)=>{
       let op;

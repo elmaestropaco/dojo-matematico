@@ -1,12 +1,12 @@
 param(
     [string]$Fecha = (Get-Date -Format 'yyyyMMdd'),
-    [string]$Etiqueta = 'simbolos-operaciones-pdf'
+    [string]$Etiqueta = 'aula-sin-conexion'
 )
 $ErrorActionPreference = 'Stop'
 if ($Fecha -notmatch '^\d{8}$' -or $Etiqueta -notmatch '^[a-z0-9-]+$') { throw 'Fecha o etiqueta no valida.' }
 $root = $PSScriptRoot
 $items = @('.github', 'assets', 'firebase', 'banco-problemas', 'tests', '.gitignore',
-    'app.js', 'problemas.js', 'matematicas-extra.js', 'porcentajes.js', 'magnitudes.js',
+    'practica.js', 'taller.js', 'taller.css', 'instalar.js', 'sw.js', 'app.js', 'tablas-apoyos.js', 'TABLAS-APOYOS.md', 'problemas.js', 'matematicas-extra.js', 'porcentajes.js', 'magnitudes.js',
     'geometria.js', 'ampliacion.js', 'seguimiento.js', 'aprendizaje-ui.js', 'sesiones.js', 'sesiones-ui.js', 'retos-calculo.js', 'lectura-problemas.js', 'espacio.js', 'buscador-operaciones.js', 'dinamica.js', 'dinamica-ui.js', 'PLAN-MEJORAS.md',
     'firebase-config.example.js', 'firebase-online.js', 'index.html', 'README.md',
     'SEGURIDAD.md', 'DINAMICA.md', 'PIZARRA-SEGUIMIENTO.md', 'styles.css', 'renovacion.css', 'pizarra.css',

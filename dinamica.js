@@ -12,6 +12,7 @@
   }
   function calculation(cfg,tier,caps={}){
     const result=JSON.parse(JSON.stringify(cfg));let growth=0;
+    if(result.tableMode===1)return {settings:result,tier:1};
     for(const key of ['digits','multiplicandMax','factorMax','dividendMax','divisorMax','numeratorMax','denominatorMax'])if(Number.isFinite(result[key])){
       const next=Math.min(caps[key]||9,result[key]+tier-1);growth=Math.max(growth,next-result[key]);result[key]=next;
     }

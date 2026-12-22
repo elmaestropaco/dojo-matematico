@@ -1,5 +1,14 @@
 # Dojo Matematico
 
+## Opciones de aula
+
+- **Tipo de práctica → Examen**: por preguntas o por tiempo. Un intento por apartado, sin pistas, solución, saltos ni eventos sorpresa. Si no se encuentra otra pregunta distinta tras 80 intentos, se cierra la ronda. No es un sistema de evaluación supervisada. La revisión de errores sigue disponible al terminar.
+- **Inteligente**: en entrenamiento individual, alterna contenidos elegidos con refuerzo de los temas que más cuestan. Una cuenta fallada vuelve después de otras dos. El historial de dificultades se guarda por nombre en el navegador; usa alias distintos en un equipo compartido. «Borrar mi refuerzo» elimina el del nombre actual.
+- **Problemas → Un enunciado, dos preguntas**: seis situaciones con cifras variables. El segundo apartado usa el resultado del primero. Cada apartado cuenta por separado para el objetivo.
+- **Problemas → Mis problemas → Editar o crear**: escribe por ejemplo «Hay {a} libros y traen {b} más. Después se prestan {c}.». Pregunta primero cuántos hay antes del préstamo (sumar) y luego cuántos quedan (restar). Para una sola pregunta omite {c}. Revisa la muestra antes de guardar. «Guardar copia» crea otra plantilla. Los datos se generan de nuevo al jugar y al imprimir. La biblioteca queda en este navegador; no incluyas datos personales. Solo se envía la plantilla activa si se usa esa familia en línea. En una ficha ya abierta, pulsa «Cargar selección y ajustes de la partida» para actualizarla.
+- **Pista → Ver cálculo en columnas**: las divisiones exactas de naturales muestran la caja, las restas, las cifras que se bajan y la comprobación. En el PDF marca los apoyos visuales junto a las soluciones.
+- **Sin conexión**: abre la web publicada con internet y espera «Disponible sin conexión». Usa «Instalar Dojo» cuando el navegador lo ofrezca, o la opción de añadir a la pantalla de inicio. El juego local y las fichas funcionan sin red; las salas y el maestro necesitan internet. La caché puede perderse si borras datos del sitio. Al publicar cambios incrementa la versión de caché en sw.js. Abrir index.html directamente sigue funcionando sin instalación.
+
 Web app educativa de calculo mental con modo individual, batalla local, teclado tactil, operaciones configurables, eventos sorpresa y cuadro de puntuaciones local.
 
 ## Ejecutar en local
@@ -9,6 +18,10 @@ Web app educativa de calculo mental con modo individual, batalla local, teclado 
 3. Opcionalmente usa un servidor estatico, por ejemplo Live Server en VS Code.
 
 La app funciona sin backend para los modos locales.
+
+Tablas concretas de multiplicación y divisiones inversas, con apoyos visuales opcionales para llevadas, préstamos y productos parciales: consulta [TABLAS-APOYOS.md](TABLAS-APOYOS.md). También están disponibles en las soluciones de las fichas PDF.
+
+En multiplicaciones decimales, las cifras decimales elegidas se aplican a cada factor. Escribe el producto exacto sin redondear (por ejemplo, 1,2 × 1,3 = 1,56). Los porcentajes básicos pueden requerir hasta dos decimales. En las divisiones, el límite se aplica al cociente. Una resta con llevadas de nivel inicial usa un sustraendo de una cifra y cruza la decena, por ejemplo, 13 − 6.
 
 ## Generador de fichas PDF
 

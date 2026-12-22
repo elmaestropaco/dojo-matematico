@@ -48,7 +48,7 @@ function saveNamedSession() {
   const previous = sessionLibrary.list().find(s => s.name.toLocaleLowerCase('es') === name.toLocaleLowerCase('es'));
   if (previous && !confirm(`Ya existe «${previous.name}». ¿Actualizar sus ajustes?`)) return;
   try {
-    const config = { ...buildOnlineConfig(), timePreset: refs.timePresetSelect.value, customMinutes: Number(refs.customMinInput.value), customSeconds: Number(refs.customSecInput.value) };
+    const config = { ...buildOnlineConfig(), training:state.training, timePreset: refs.timePresetSelect.value, customMinutes: Number(refs.customMinInput.value), customSeconds: Number(refs.customSecInput.value) };
     const saved = sessionLibrary.save(name, config, previous?.id);
     input.value = ''; renderNamedSessions(); sessionNotice(`Sesión «${saved.name}» guardada.`);
   } catch (error) { sessionNotice(error.message); }

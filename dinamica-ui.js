@@ -88,7 +88,7 @@ function syncDynamicsStatus(){
   ['hintDialog','reviewDialog','teamsDialog'].forEach(id=>document.getElementById(id)?.close());
   document.getElementById('pauseClock').textContent=state.endCondition==='time'?`Tiempo congelado: ${formatSeconds(roundRemaining(room))}`:'La partida no avanza durante la explicación.';
   document.getElementById('resumeRoundBtn').classList.toggle('hidden',!session.isHost);
-  document.getElementById('revealSharedBtn').classList.toggle('hidden',!session.isHost);
+  document.getElementById('revealSharedBtn').classList.toggle('hidden',!session.isHost||session.config?.training==='exam');
   document.getElementById('sharedPlayerWrap').classList.toggle('hidden',!session.isHost);
   const picker=document.getElementById('sharedPlayerSelect'),old=picker.value,roster=Object.entries(room.players||{}).filter(([,p])=>p.isConnected!==false&&!p.isFinished);
   const rosterKey=JSON.stringify(roster.map(([uid,p])=>[uid,p.name,p.operationIndex,p.pendingFollowUpFrom]));
@@ -99,6 +99,7 @@ function syncDynamicsStatus(){
   if(board.dataset.questionKey!==key){
     const index=Math.max(0,Math.min(99999,Math.trunc(Number(q.index))||0));
     let op=createOnlineOperation(Number.isInteger(q.followUpFrom)?q.followUpFrom:index);
+    if(!op){board.textContent='Sin más preguntas distintas.';return;}
     if(Number.isInteger(q.followUpFrom)&&op.followUp)op=decorateOperation(op.followUp);
     board.innerHTML=op.problem?renderProblem({...op,solutionRevealed:Boolean(room.pauseRevealed)}):`${op.html}${op.choices?`<ol>${op.choices.map(choice=>`<li>${escapeHtml(choice)}</li>`).join('')}</ol>`:''}${room.pauseRevealed?`<section class="shared-working">${operationSolutionHtml(op)}</section>`:''}`;
     board.dataset.questionKey=key;
@@ -107,6 +108,7 @@ function syncDynamicsStatus(){
   if(!dialog.open){dialog.showModal();document.getElementById('pauseTitle').focus({preventScroll:true});}
 }
 async function changeRoundPause(action){
+  if(action==='reveal'&&state.online?.config?.training==='exam')return;
   if(!state.online?.isHost)return;
   if(state.online.connected===false){alert('Espera a recuperar la conexión para controlar la ronda.');return;}
   const picker=document.getElementById('sharedPlayerSelect'),room=state.online.room;

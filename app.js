@@ -52,6 +52,7 @@ const EVENT_POOL = [
 ];
 
 const state = {
+  training:'normal',
   mode: "single",
   activity: "calculo",
   problemMix: "individuales",
@@ -81,9 +82,9 @@ const state = {
     addCarry: { enabled: false, digits: 1 },
     subNoBorrow: { enabled: false, digits: 1 },
     subBorrow: { enabled: false, digits: 1 },
-    mul: { enabled: false, multiplicandMax: 1, factorMax: 1 },
+    mul: { enabled: false, multiplicandMax: 1, factorMax: 1, tableMode: 0, tablesMask: 1023 },
     div: { enabled: false, dividendMax: 1, divisorMax: 1 },
-    divTables: { enabled: false },
+    divTables: { enabled: false, tablesMask: 1023 },
     divHard: { enabled: false, divisorMax: 1, maxDecimals: 1 },
     combined: { enabled: false, digits: 1 },
     combinedAdv: { enabled: false, digits: 1 },
@@ -210,11 +211,14 @@ init();
 
 function init() {
   populateMeasureControls();
+  initWorkshop();
+  initTraining();
   initCalculationGroups();
   document.querySelector('.hero-head').appendChild(document.querySelector('.theme-panel'));
   setupOnlineNamePanel();
   setupOnlineCreatePanel();
   applySavedPreferences();
+  initPracticeControls();
   state.problemSettings = window.NinjaProblems.normalize(state.problemSettings);
   bindSettingsUI();
   initNotationControls();
@@ -348,6 +352,7 @@ function bindSettingsUI() {
       const settingKey = select.dataset.settingKey;
       if (!key || !settingKey || !state.operationSettings[key]) return;
       state.operationSettings[key][settingKey] = Number(select.value);
+      if (settingKey === 'tableMode') syncPracticeControls();
       updateOpsSummary();
       savePreferences();
     });
@@ -442,6 +447,7 @@ function bindSettingsUI() {
 }
 
 function applyModeDependentUI() {
+  syncTraining();
   const isDuel = state.mode === "duel";
   const isOnline = state.mode === "online";
   const isTeacher = state.mode === "teacher";
@@ -532,6 +538,7 @@ function syncProblemControls() {
   if(aulaVariant){const names=globalThis.NinjaAula?.variants[state.problemSettings._family]||globalThis.NinjaReasoning?.variants[state.problemSettings._family]||[];aulaVariant.innerHTML='<option value="-1">Todos, alternando razonamientos</option>'+names.map((name,i)=>`<option value="${i}">${escapeHtml(name)}</option>`).join('');}
   const problems = state.activity === "problemas";
   const family = state.problemSettings._family || 'enteros';
+  document.querySelector('#problemsBox .workshop')?.refresh?.();
   document.querySelectorAll('[data-problem-extra]').forEach(control => {
     const value = state.problemSettings[control.dataset.problemExtra];
     if (control.type === 'checkbox') control.checked = Boolean(value);
@@ -552,6 +559,7 @@ function syncProblemControls() {
   refs.problemFontBtn.classList.toggle("hidden", !problems || state.mode === "teacher");
   refs.problemMixSelect.closest('label').classList.toggle('hidden', Boolean(globalThis.NinjaExpansion?.families[family] || globalThis.NinjaLiteracyProblems?.labels[family] || globalThis.NinjaSpatial?.labels[family] || globalThis.NinjaAula?.families[family] || globalThis.NinjaReasoning?.families[family]));
   refs.problemFontBtn.textContent = state.problemFont === "ligada" ? "Aa · Ligada" : "Aa · Imprenta";
+  if(globalThis.Taller?.special(family))refs.problemMixSelect.closest('label').classList.add('hidden');
   for (const control of document.querySelectorAll("[data-problem-key]")) {
     const base = state.problemSettings[control.dataset.problemKind];
     const cfg = control.dataset.problemOperand ? base.operandDigits[control.dataset.problemOperand] : base;
@@ -625,6 +633,7 @@ function loadAnalytics() {
 }
 
 function syncSettingsUIFromState() {
+  syncPracticeControls();
   setActiveByData(".mode-btn[data-mode]", "mode", state.mode);
   setActiveByData(".orientation-btn", "orientation", state.orientation);
   document.querySelectorAll(".op-toggle").forEach((input) => {
@@ -735,6 +744,7 @@ function renderOpsChips(enabledKeys) {
 }
 
 function formatOpConfigLabel(key, cfg) {
+  if (key === 'subBorrow' && cfg.digits === 1 && !state.decimalsEnabled) return 'Hasta 18 − una cifra';
   if(cfg.exponentDigits)return `${key==='power'?`Base: ${cfg.digits} cifra${cfg.digits===1?'':'s'} · `:''}Exponente: hasta ${10**cfg.exponentDigits-1}${cfg.negativeExponents?' · incluye negativos':''}`;
   if(globalThis.NinjaReasoning&&Object.hasOwn(NinjaReasoning.defaults,key)&&cfg.exponentMax)return `Exponentes ${cfg.negativeExponents?'−'+cfg.exponentMax:'0'} a ${cfg.exponentMax}`;
   if (globalThis.NinjaSpatial?.defaults[key]) return `${cfg.digits} cifras · ${['cm','dm','m'][cfg.spaceUnit]}³`;
@@ -751,9 +761,9 @@ function formatOpConfigLabel(key, cfg) {
   if (key === "addNoCarry" || key === "addCarry" || key === "subNoBorrow" || key === "subBorrow") {
     return `${cfg.digits} cifra${cfg.digits > 1 ? "s" : ""}`;
   }
+  if (key === 'divTables' || key === 'mul' && cfg.tableMode === 1) return `tablas: ${NinjaPractice.tables(cfg.tablesMask).join(', ') || 'ninguna'}`;
   if (key === "mul") return `Multiplicando ${cfg.multiplicandMax} cifras · Factor ${cfg.factorMax} cifras`;
   if (key === "div") return `Dividendo ${cfg.dividendMax} cifras · Divisor ${cfg.divisorMax} cifras`;
-  if (key === "divTables") return "tablas 1-10";
   if (key === "divHard") return `Divisor ${cfg.divisorMax} cifras · máx ${cfg.maxDecimals} dec.`;
   if (key.startsWith("fraction")) return `Numerador ${cfg.numeratorMax} cifras · Denominador ${cfg.denominatorMax} cifras`;
   if (key === "combined" || key === "combinedAdv" || key === "percent") {
@@ -786,6 +796,11 @@ function updateDivisionConfigHint() {
   }
 
   if (state.decimalsEnabled) {
+    if (divisorDigits - dividendDigits > state.decimalPlaces) {
+      refs.divisionHint.classList.add("is-warn");
+      refs.divisionHint.textContent = "Aumenta las cifras del dividendo o los decimales del cociente.";
+      return;
+    }
     refs.divisionHint.classList.add("is-ok");
     refs.divisionHint.textContent = `✅ Sin enteras exactas para esas cifras: cociente decimal con máximo ${state.decimalPlaces} decimales.`;
     return;
@@ -796,6 +811,15 @@ function updateDivisionConfigHint() {
 }
 
 function ensureConversionSettings() {
+  const div = state.operationSettings.div;
+  if (state.activity !== 'problemas' && div.enabled && div.divisorMax - div.dividendMax > state.decimalPlaces) {
+    alert('No hay divisiones exactas con ese límite de decimales. Aumenta las cifras del dividendo o el límite de decimales, o reduce las cifras del divisor.');
+    return false;
+  }
+  if (state.activity !== 'problemas' && ['mul','divTables'].some(key => state.operationSettings[key].enabled && (key === 'divTables' || state.operationSettings[key].tableMode === 1) && !NinjaPractice.tables(state.operationSettings[key].tablesMask).length)) {
+    alert('Selecciona al menos una tabla en los tipos de operación activos.');
+    return false;
+  }
   if (state.activity !== 'problemas' && Object.entries(globalThis.NinjaUnits.kinds).some(([key, kind]) => state.operationSettings[key].enabled && !globalThis.NinjaUnits.pairs(kind, state.operationSettings[key], state.decimalsEnabled ? state.decimalPlaces : 0).length)) {
     alert('Hay una conversión sin resultados exactos posibles. Revisa sus unidades, cifras y decimales antes de empezar.');
     return false;
@@ -901,7 +925,7 @@ async function createTeacherRoom(enabledKeys, duration) {
 }
 
 async function startHostedOnlineRoom() {
-  if (!ensureConversionSettings()) return;
+  if (!ensureConversionSettings() || !ensureDecimalResultModeCompatibility()) return;
   if (state.endCondition === 'time' && getSelectedDurationSeconds() < 5) { alert('El tiempo mínimo es 5 segundos.'); return; }
   if (!state.online?.code || !state.online?.isHost || !window.NinjaOnline?.enabled) return;
   if (getEnabledOperationKeys().length === 0) {
@@ -947,7 +971,7 @@ async function handleRematch() {
 
 async function resetHostedOnlineRoom() {
   captureLearningRound();
-  if (!ensureConversionSettings()) return;
+  if (!ensureConversionSettings() || !ensureDecimalResultModeCompatibility()) return;
   if (state.endCondition === 'time' && getSelectedDurationSeconds() < 5) { alert('El tiempo mínimo es 5 segundos.'); return; }
   if (state.resettingRoom) return;
   state.resettingRoom = true;
@@ -1111,12 +1135,15 @@ function requiresDecimalResultMode() {
 }
 
 function buildOnlineConfig() {
+  const problems=clonePlain(state.problemSettings);
+  if(state.activity!=='problemas'||problems._family!=='propios')delete problems._story;
   return {
+    training:state.training==='exam'?'exam':'normal',
     progressiveEnabled: state.progressiveEnabled, teamsEnabled: state.teamsEnabled, teamCount: state.teamCount, teamNames: clonePlain(state.teamNames), teamAssignments: clonePlain(state.teamAssignments),
     endCondition: state.endCondition, goalCount: state.goalCount,
     activity: state.activity,
     problemMix: state.problemMix,
-    problemSettings: clonePlain(state.problemSettings),
+    problemSettings: problems,
     operationSettings: clonePlain(state.operationSettings),
     displayMode: state.displayMode,
     multiplicationSymbol: state.multiplicationSymbol, divisionSymbol: state.divisionSymbol,
@@ -1343,6 +1370,7 @@ function launchOnlineGame(room) {
 }
 
 function applyOnlineConfig(config) {
+  state.training=config.training==='exam'?'exam':config.training==='smart'&&state.mode==='single'?'smart':'normal';
   if(globalThis.NinjaNotation)Object.assign(state,NinjaNotation.options(config));
   if (globalThis.NinjaDynamics) Object.assign(state,globalThis.NinjaDynamics.options(config));
   state.teamAssignments = config.teamAssignments || {};
@@ -1366,6 +1394,8 @@ function mergeOperationSettings(saved) {
   const base = clonePlain(state.operationSettings);
   Object.keys(base).forEach((key) => {
     base[key].enabled = false;
+    if(key==='mul')Object.assign(base[key],{tableMode:0,tablesMask:1023});
+    if(key==='divTables')base[key].tablesMask=1023;
     if (!saved[key]) return;
     base[key] = { ...base[key], ...saved[key] };
   });
@@ -1686,12 +1716,14 @@ function launchGame(enabledKeys, duration) {
   updateFloatingRoomCode(state.mode === "online" ? state.online?.code : null);
 
   state.players = buildPlayersForMode();
+  beginTraining();
   state.players.forEach(p => { p.correctCount = 0; p.wrongCount = 0; p.resolvedCount = 0; p.learningStats = {}; p.progressLevel=1;p.progressClean=0;p.progressErrors=0;p.questionIndex=0; });
   if (state.mode === 'online' && state.online?.active) {
     const saved = state.online.room?.players?.[state.online.playerId];
     if (saved && state.players[0]) Object.assign(state.players[0], { name: saved.name || state.players[0].name, score: Number(saved.score || 0), correctCount: Number(saved.correctCount || 0), wrongCount: Number(saved.wrongCount || 0), resolvedCount: Number(saved.resolvedCount || 0), learningStats: clonePlain(saved.learningStats || {}) });
   }
   renderArena();
+  refs.playersWrap.classList.toggle('exam-running',state.examActive);
   placeRouletteForMode();
   assignInitialOperations();
   const resume = state.mode === 'online' ? state.online?.room?.players?.[state.online.playerId] : null;
@@ -1711,7 +1743,7 @@ function launchGame(enabledKeys, duration) {
     updateDuelLeadBar();
   }
 
-  if (state.streaksEnabled && !state.progressiveEnabled && state.mode !== "online" && state.activity !== "problemas") scheduleNextEvent();
+  if (!state.examActive && state.streaksEnabled && !state.progressiveEnabled && state.mode !== "online" && state.activity !== "problemas") scheduleNextEvent();
   if(state.mode==="online"&&state.online?.room&&typeof syncDynamicsRoom==="function")syncDynamicsRoom(state.online.room);
 
   state.timerId = setInterval(() => {
@@ -1954,17 +1986,14 @@ function handleButtonAction(event) {
   }
 
   const action = button.dataset.action;
+  if(state.examActive&&['hint','solution','skip'].includes(action))return;
   if (action === 'hint') { showProgressiveHint(player.id); return; }
   if (action === "solution") {
     const operation = state.operationsByPlayer.get(playerId);
     if (!operation) return;
     if (operation.solutionRevealed) advanceAssistedOperation(player);
     else {
-      globalThis.NinjaLearning.record(player, operation, 'solution');
-      operation.solutionRevealed = true;
-      player.streak = 0;
-      player.input = "";
-      repaintPlayers();
+      markSolutionShown(player,operation);
     }
     return;
   }
@@ -1998,6 +2027,7 @@ function advanceAssistedOperation(player) {
 }
 
 function skipCurrentOperation(playerId) {
+  if(state.examActive)return;
   if (!state.isRunning || isRoundPaused()) return;
   const player = state.players.find((p) => p.id === playerId);
   if (!player) return;
@@ -2161,6 +2191,7 @@ function submitPlayerAnswer(playerId) {
   if (isCorrectOperationAnswer(submittedAnswer, operation)) {
     player.correctCount = (player.correctCount || 0) + 1; player.resolvedCount = (player.resolvedCount || 0) + 1;
     globalThis.NinjaLearning.record(player, operation, 'correct');
+    learnAttempt(player,operation,true);
     player.score += getCorrectPoints(operation);
     if (typeof dynamicsOutcome === "function") dynamicsOutcome(player,"correct",operation);
     player.streak += 1;
@@ -2181,6 +2212,8 @@ function submitPlayerAnswer(playerId) {
   } else {
     player.wrongCount = (player.wrongCount || 0) + 1;
     globalThis.NinjaLearning.record(player, operation, 'wrong');
+    learnAttempt(player,operation,false);
+    if(state.examActive)player.resolvedCount++;
     if (!state.reviewErrors.some(e => e.playerId === player.id && e.operation.signature === operation.signature)) state.reviewErrors.push({ playerId: player.id, name: player.name, answer: submittedAnswer, operation: clonePlain(operation) });
     applyWrongOutcome(player);
     if (typeof dynamicsOutcome === "function") dynamicsOutcome(player,"wrong",operation);
@@ -2190,12 +2223,14 @@ function submitPlayerAnswer(playerId) {
     playFail();
     if (state.mode === "online" && state.online?.active) {
       state.online.wrongCount += 1;
+      if(state.examActive)state.online.currentOperationIndex++;
       updateOnlinePlayerProgress(player, {
         lastResult: "wrong",
         lastAnswer: operation.choices?.[Number(submittedAnswer)-1] || submittedAnswer,
         lastActionAt: Date.now()
       });
     }
+    if(state.examActive)generateNewOperationForPlayer(player.id,true);
   }
 
   repaintPlayers();
@@ -2227,20 +2262,30 @@ function assignInitialOperations() {
 function generateNewOperationForPlayer(playerId, enforceDifferentInDuel) {
   const previous = state.operationsByPlayer.get(playerId);
   const owner=state.players.find(p=>p.id===playerId);
+  if(!previous&&state.mode==='online'&&Number.isInteger(state.online?.room?.players?.[state.online.playerId]?.pendingFollowUpFrom))return;
+  if(state.examActive&&state.endCondition==='questions'&&owner?.resolvedCount>=state.goalCount)return;
+  function exhausted(){
+    state.examEndedEarly=true;
+    queueMicrotask(()=>{if(state.isRunning&&state.examEndedEarly)finishGame();});
+  }
   if(owner)owner.questionIndex=previous&&enforceDifferentInDuel?(owner.questionIndex||0)+1:owner.questionIndex||0;
   if (enforceDifferentInDuel && previous?.followUp) { state.operationsByPlayer.set(playerId, decorateOperation({ ...previous.followUp, parentOperationIndex: state.mode === 'online' ? state.online.currentOperationIndex - 1 : undefined })); return; }
   const enabledKeys = getEnabledOperationKeys();
   if (enabledKeys.length === 0) return;
 
   if (state.mode === "online" && state.online?.active) {
-    state.operationsByPlayer.set(playerId, createOnlineOperation(state.online.currentOperationIndex));
+    const op=createOnlineOperation(state.online.currentOperationIndex);
+    if(!op)return exhausted();
+    state.operationsByPlayer.set(playerId,op);
     return;
   }
 
   const level=state.progressiveEnabled&&typeof dynamicsLevelFor==="function"?dynamicsLevelFor(owner):1;
-  let operation = generateAtLevel(level,()=>createOperation(randomFrom(enabledKeys)));
+  const make=()=>generateAtLevel(level,()=>createOperation(randomFrom(enabledKeys)));
+  let operation = trainingQuestion(make,owner,previous);
+  if(!operation)return exhausted();
 
-  if (state.mode === "duel" && enforceDifferentInDuel) {
+  if (state.mode === "duel" && enforceDifferentInDuel && !state.examActive) {
     const otherId = playerId === 0 ? 1 : 0;
     const other = state.operationsByPlayer.get(otherId);
     let tries = 0;
@@ -2281,7 +2326,7 @@ function createBaseOperation(kind) {
   if (FRACTION_OPERATION_KEYS.includes(kind)) return decorateOperation(generateFractionArithmetic(kind, cfg));
   if (kind === "percent") return decorateOperation(generatePercentOperation(cfg.digits));
   if (kind === "divHard") return decorateOperation(generateHardDivision(cfg));
-  if (kind === "divTables") return decorateOperation(generateDivisionTables());
+  if (kind === 'divTables' || kind === 'mul' && cfg.tableMode === 1) return decorateOperation(NinjaPractice.generate(kind,cfg));
 
   if (state.decimalsEnabled && ["addNoCarry", "addCarry", "subNoBorrow", "subBorrow", "mul"].includes(kind)) {
     return decorateOperation({ ...generateDecimalOperation(kind, cfg), skillKind: kind });
@@ -2360,13 +2405,16 @@ function generateExactSquareRoot(digits) {
 }
 
 function createOnlineOperation(index) {
+  return state.training==='exam'?examOnlineQuestion(index):rawOnlineOperation(index);
+}
+function rawOnlineOperation(index,position=index) {
   if(state.activity==="problemas"&&typeof createOnlineProblem==="function")return createOnlineProblem(index);
   if (state.activity === "problemas") return decorateOperation(window.NinjaProblems.generate(state.problemSettings, index, Number(state.online?.seed || 1), { mix: state.problemMix }));
   const enabledKeys = getEnabledOperationKeys();
   const seed = Number(state.online?.seed || 1);
   return withSeededRandom(seed + (index * 9973), () => {
     const kind = randomFrom(enabledKeys);
-    return generateAtLevel(state.progressiveEnabled&&globalThis.NinjaDynamics?globalThis.NinjaDynamics.indexTier(index):1,()=>createOperation(kind));
+    return generateAtLevel(state.progressiveEnabled&&globalThis.NinjaDynamics?globalThis.NinjaDynamics.indexTier(position):1,()=>createOperation(kind));
   });
 }
 
@@ -2393,7 +2441,7 @@ function mulberry32(seed) {
 
 function updateOnlinePlayerProgress(player, extra = {}) {
   if (!state.online?.code || !state.online?.playerId || !window.NinjaOnline?.enabled) return;
-  const current = state.operationsByPlayer.get(player.id), advances = ['correct', 'solution', 'skip'].includes(extra.lastResult);
+  const current = state.operationsByPlayer.get(player.id), advances = ['correct', 'solution', 'skip'].includes(extra.lastResult)||state.examActive&&extra.lastResult==='wrong';
   const pendingFollowUpFrom = advances ? current?.followUp ? state.online.currentOperationIndex - 1 : null : current?.parentOperationIndex ?? null;
   return window.NinjaOnline.updatePlayer(state.online.code, state.online.playerId, {
     name: player.name,
@@ -2413,26 +2461,18 @@ function updateOnlinePlayerProgress(player, extra = {}) {
 function generateDecimalOperation(kind, cfg) {
   const places = clamp(state.decimalPlaces, 1, 3);
 
-  if (kind === "addNoCarry" || kind === "addCarry") {
-    const digits = clamp(cfg.digits, 1, 9);
-    const a = randomDecimalByDigits(digits, places);
-    const b = randomDecimalByDigits(digits, places);
-    const base = { kind: "add", a, b, answer: roundTo(a + b, places) };
-    return state.allowNegative ? withNegativeOperands(base) : base;
-  }
-
-  if (kind === "subNoBorrow" || kind === "subBorrow") {
-    const digits = clamp(cfg.digits, 1, 9);
-    let a = randomDecimalByDigits(digits, places);
-    let b = randomDecimalByDigits(digits, places);
-    if (a < b) [a, b] = [b, a];
-    const base = { kind: "sub", a, b, answer: roundTo(a - b, places) };
+  if (kind !== 'mul') {
+    const generate = {addNoCarry:generateAdditionNoCarry,addCarry:generateAdditionWithCarry,
+      subNoBorrow:generateSubtractionNoBorrow,subBorrow:generateSubtractionWithBorrow}[kind];
+    const scale = 10 ** places;
+    const raw = generate(clamp(cfg.digits, 1, 9) + places);
+    const base = {kind:raw.kind,a:raw.a/scale,b:raw.b/scale,answer:raw.answer/scale};
     return state.allowNegative ? withNegativeOperands(base) : base;
   }
 
   const a = roundTo(randomDecimalByDigits(clamp(cfg.multiplicandMax, 1, 9), places), places);
   const b = roundTo(randomDecimalByDigits(clamp(cfg.factorMax, 1, 9), places), places);
-  const base = { kind: "mul", a, b, answer: roundTo(a * b, places) };
+  const base = { kind: "mul", a, b, answer: a * b };
   return state.allowNegative ? withNegativeOperands(base) : base;
 }
 
@@ -2483,6 +2523,17 @@ function renderProblem(operation) {
 }
 
 function decorateOperation(base) {
+  if (['mul','combined','combinedAdv'].includes(base.kind) && !base.problem && !base.challenge) {
+    // Share exact arithmetic with the worksheet, including products beyond Number.MAX_SAFE_INTEGER.
+    const exactValue = NinjaWorksheets.arithmetic(base)?.answer;
+    if (exactValue) {
+      const answerDisplay = NinjaWorksheets.decimal(exactValue);
+      base = {...base,exactValue,answerDisplay,answer:Number(answerDisplay.replace(',','.'))};
+      if (base.kind === 'mul' && (!Number.isInteger(base.a) || !Number.isInteger(base.b))) {
+        base.inputHint = 'Producto exacto, sin redondear: hasta ' + (2*state.decimalPlaces) + ' dec.';
+      }
+    }
+  }
   if (base.challenge) return { ...base, html: `<span class="calculation-challenge"><span>${renderProblemText(base.expression)}${base.kind === 'scaleTen' ? ' = ?' : ''}</span>${base.diagram || ''}</span>` };
   if (base.problem) return { ...base, html: renderProblem(base) };
   if (base.comparison) return { ...base, html: `<span class="comparison-expression">${renderProblemText(base.comparison.left)} <b>?</b> ${renderProblemText(base.comparison.right)}</span>` };
@@ -2543,7 +2594,7 @@ function generateCombinedOperationEasy(digits) {
   const builders = state.allowNegative ? [
     () => ({ expression: `${a} x ${b} + ${c}`, answer: (a * b) + c }),
     () => ({ expression: `${a} + ${b} x ${c}`, answer: a + (b * c) }),
-    () => ({ expression: `${a} x ${b} - ${c}`, answer: Math.max(0, (a * b) - c) }),
+    () => ({ expression: `${a} x ${b} - ${c}`, answer: (a * b) - c }),
     () => ({ expression: `${a} + ${b} - ${c}`, answer: a + b - c }),
     () => ({ expression: `${a} - ${b} + ${c}`, answer: a - b + c })
   ] : [
@@ -2572,10 +2623,10 @@ function generateCombinedOperationAdvanced(digits) {
   const e = randomNDigits(digits);
   const f = randomNDigits(digits);
 
-  const diff1 = Math.max(1, Math.abs(c - d));
+
   const diff2 = Math.max(1, Math.abs(e - f));
-  const divA = randomInt(2, 9);
-  const divB = randomInt(2, 9);
+  const divA = randomFrom([2,5,10 ** resultPlaces]);
+  const divB = randomFrom([2,5,10 ** resultPlaces]);
   const exactDivisor = randomInt(2, 9);
   const exactQuotient = randomNDigits(Math.min(digits, 2));
   const exactDividend = exactDivisor * exactQuotient;
@@ -2598,7 +2649,7 @@ function generateCombinedOperationAdvanced(digits) {
 
   const decimalBuilders = [
     ...integerBuilders,
-    () => ({ expression: `(${a} + ${b}) / (${diff1} + ${divA})`, answer: roundTo((a + b) / (diff1 + divA), resultPlaces) }),
+    () => ({ expression: `(${a} + ${b}) / (5 + 5)`, answer: (a+b)/10 }),
     () => ({ expression: `(${a} x ${b}) + (${c} / ${divA})`, answer: roundTo((a * b) + (c / divA), resultPlaces) }),
     () => ({ expression: `(${a} + ${b}) x (${diff2}) + (${f} / ${divB})`, answer: roundTo(((a + b) * diff2) + (f / divB), resultPlaces) })
   ];
@@ -2714,6 +2765,7 @@ function generateFractionArithmetic(kind, cfg) {
 }
 
 function operationSolutionHtml(operation) {
+  if (operation.exactValue) return escapeHtml(operation.answerDisplay);
   if(operation.kind==='quadraticEquation'){
     const d=operation.data,den=2n*BigInt(d.a),minusB=-BigInt(d.b);
     const steps=[`a=${d.a}, b=${d.b}, c=${d.c}`,`Δ=(${d.b})^2 − 4 × ${d.a} × (${d.c}) = ${d.delta}; √Δ=${d.sqrt}`,`x1=(${minusB} + ${d.sqrt})/${den} = ${NinjaSecondary.show(d.roots[0])}`,`x2=(${minusB} − ${d.sqrt})/${den} = ${NinjaSecondary.show(d.roots[1])}${d.delta==='0'?' (raíz doble)':''}`];
@@ -2742,7 +2794,7 @@ function generateFractionOperatorOperation(cfg) {
   const numerator = randomInt(numeratorMinValue, Math.max(numeratorMinValue, numeratorMaxValue));
   const k = randomInt(2, 20);
   const base = denominator * k;
-  const answer = (numerator * base) / denominator;
+  const answer = numerator * k;
 
   return {
     kind: "fraction",
@@ -2754,12 +2806,12 @@ function generateFractionOperatorOperation(cfg) {
 }
 
 function generatePercentOperation(digits) {
-  const resultPlaces = state.decimalsEnabled ? clamp(state.decimalPlaces, 1, 3) : 2;
   const percent = randomFrom([5, 10, 15, 20, 25, 30, 40, 50, 75]);
   const value = randomNDigits(digits);
-  const answer = roundTo((value * percent) / 100, resultPlaces);
+  const answer = (value * percent) / 100;
   return {
     kind: "percent",
+    inputHint: 'Porcentaje exacto · hasta 2 decimales',
     expression: `${percent}% de ${value}`,
     answer,
     signature: `percent:${percent}:${value}`
@@ -2775,12 +2827,8 @@ function generateAdditionNoCarry(digits) {
 
   const cols = [];
   for (let i = 0; i < digits; i += 1) {
-    let aDigit = randomInt(0, 9);
-    let bDigit = randomInt(0, 9 - aDigit);
-    if (i === 0 && aDigit === 0 && bDigit === 0) {
-      aDigit = randomInt(1, 8);
-      bDigit = randomInt(0, 9 - aDigit);
-    }
+    const aDigit = i === 0 ? randomInt(1,8) : randomInt(0,9);
+    const bDigit = randomInt(i === 0 ? 1 : 0, 9 - aDigit);
     cols.push([aDigit, bDigit]);
   }
 
@@ -2812,12 +2860,8 @@ function generateSubtractionNoBorrow(digits) {
   const aDigits = [];
   const bDigits = [];
   for (let i = 0; i < digits; i += 1) {
-    let bDigit = randomInt(0, 9);
-    let aDigit = randomInt(bDigit, 9);
-    if (i === 0 && aDigit === 0) {
-      aDigit = randomInt(1, 9);
-      bDigit = randomInt(0, aDigit);
-    }
+    const bDigit = randomInt(i === 0 ? 1 : 0, 9);
+    const aDigit = randomInt(bDigit, 9);
     aDigits.push(aDigit);
     bDigits.push(bDigit);
   }
@@ -2828,6 +2872,10 @@ function generateSubtractionNoBorrow(digits) {
 }
 
 function generateSubtractionWithBorrow(digits) {
+  if (digits === 1) {
+    const b = randomInt(1,9), answer = randomInt(10-b,9);
+    return {kind:'sub',a:b+answer,b,answer};
+  }
   let a = randomNDigits(digits);
   let b = randomNDigits(digits);
   let tries = 0;
@@ -2879,9 +2927,10 @@ function generateDivision(cfg) {
   }
 
   if (!exactPossible) {
+    const gap = divisorDigits - dividendDigits;
+    if (gap > places) throw Error('Aumenta los decimales o las cifras del dividendo.');
     const a = randomInt(dividendMin, dividendMax);
-    const b = randomInt(divisorMin, divisorMax);
-    return { kind: "div", a, b, answer: state.decimalsEnabled ? a / b : roundTo(a / b, 2) };
+    return {kind:'div',a,b:a*10**gap,answer:1/10**gap};
   }
 
   let tries = 0;
@@ -2897,32 +2946,16 @@ function generateDivision(cfg) {
     tries += 1;
   }
 
-  const a = randomInt(dividendMin, dividendMax);
-  const b = randomInt(divisorMin, divisorMax);
-  return { kind: "div", a, b, answer: state.decimalsEnabled ? a / b : roundTo(a / b, 2) };
-}
-
-function generateDivisionTables() {
-  const divisor = randomInt(1, 10);
-  const quotient = randomInt(1, 10);
-  const dividend = divisor * quotient;
-  return {
-    kind: "div",
-    a: dividend,
-    b: divisor,
-    answer: quotient,
-    signature: `divTables:${dividend}:${divisor}`
-  };
+  return {kind:'div',a:dividendMin,b:divisorMin,answer:dividendMin/divisorMin};
 }
 
 function generateHardDivision(cfg) {
   const maxDecimals = clamp(cfg.maxDecimals, 1, 3);
-  const places = randomInt(1, maxDecimals);
-  const resultPlaces = state.decimalsEnabled ? clamp(state.decimalPlaces, 1, 3) : maxDecimals;
+  const places = randomInt(1, state.decimalsEnabled ? Math.min(maxDecimals,state.decimalPlaces) : maxDecimals);
   const divisor = randomNDigits(clamp(cfg.divisorMax, 1, 9));
   const quotient = roundTo(randomInt(1, 9) + (randomInt(1, (10 ** places) - 1) / (10 ** places)), places);
-  const dividend = roundTo(divisor * quotient, maxDecimals + 1);
-  const answer = roundTo(dividend / divisor, resultPlaces);
+  const dividend = roundTo(divisor * quotient, places);
+  const answer = quotient;
   return {
     kind: "div",
     a: dividend,
@@ -3002,6 +3035,12 @@ function stripFactors25(value) {
 }
 
 function isTerminatingDivisionWithinPlaces(a, b, places) {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || !b) return false;
+  if (!Number.isInteger(a) || !Number.isInteger(b)) {
+    const scale = 10 ** Math.max(...[a,b].map(n => String(n).split('.')[1]?.length || 0));
+    a = Math.round(a*scale); b = Math.round(b*scale);
+    if (!b) return false;
+  }
   const gcd = gcdInt(a, b);
   let reducedDen = Math.floor(Math.abs(b) / gcd);
   let count2 = 0;
@@ -3304,6 +3343,7 @@ function showResults() {
   }
 
   if(typeof appendTeamResults==="function")appendTeamResults();
+  if(state.examActive&&state.mode!=='teacher')refs.resultsSubtitle.textContent=(state.examEndedEarly?'Sin más preguntas distintas. ':'')+state.players.map(p=>p.name+': '+p.correctCount+' de '+p.resolvedCount+' aciertos').join(' · ');
   refs.resultsOverlay.classList.remove("hidden");
 }
 
@@ -3361,6 +3401,7 @@ function applySavedPreferences() {
   if (prefs.orientation === "vertical" || prefs.orientation === "face") state.orientation = prefs.orientation;
   if (typeof prefs.muted === "boolean") state.muted = prefs.muted;
   if (typeof prefs.streaksEnabled === "boolean") state.streaksEnabled = prefs.streaksEnabled;
+  state.training=['exam','smart'].includes(prefs.training)?prefs.training:'normal';
   if (typeof prefs.decimalsEnabled === "boolean") state.decimalsEnabled = prefs.decimalsEnabled;
   if (typeof prefs.allowNegative === "boolean") state.allowNegative = prefs.allowNegative;
   if (typeof prefs.penalizeWrong === "boolean") state.penalizeWrong = prefs.penalizeWrong;
@@ -3414,6 +3455,7 @@ function readPreferences() {
 
 function savePreferences() {
   const prefs = {
+    training:state.training,
     progressiveEnabled: state.progressiveEnabled, teamsEnabled: state.teamsEnabled, teamCount: state.teamCount, teamNames: state.teamNames,
     endCondition: state.endCondition, goalCount: state.goalCount,
     problemMix: state.problemMix,
@@ -3442,6 +3484,8 @@ function savePreferences() {
 }
 
 function sanitizeOpSettingValue(settingKey, value) {
+  if(settingKey==='tablesMask')return NinjaPractice.mask(value);
+  if(settingKey==='tableMode')return value===1?1:0;
   if(settingKey==='signedValues')return clamp(Math.trunc(value),0,1);
   if(settingKey==='divisibilityRule')return clamp(Math.trunc(value),0,9);
   if(settingKey==='scientificRange')return clamp(Math.trunc(value),1,9);
@@ -3766,6 +3810,7 @@ function refreshOperationDisplays() {
       inputHint: op.inputHint, answerFormat: op.answerFormat, requiresFractionInput: op.requiresFractionInput, data: op.data,
       followUp: op.followUp,
       hintStage: op.hintStage,
+      missed:op.missed,
       skillKind: op.skillKind,
       parentOperationIndex: op.parentOperationIndex
     };
@@ -3824,6 +3869,7 @@ function parsePlayerInput(text) {
 }
 
 function isCorrectOperationAnswer(text, operation) {
+  if (operation.exactValue) operation = {...operation,answerFraction:operation.exactValue};
   if(operation.answerFormat==='roots')return NinjaSecondary.correctRoots(text,operation);
   if(operation.answerFormat==='power'&&String(text).includes('^')){const match=String(text).match(/^(\d+)\^(-?\d+)$/);return Boolean(match&&BigInt(match[1])===BigInt(operation.data.base)&&BigInt(match[2])===BigInt(operation.data.e));}
   if(operation.answerFormat==='power'&&!operation.answerFraction)return false;
@@ -3852,8 +3898,7 @@ function isCorrectOperationAnswer(text, operation) {
 }
 
 function isCorrectAnswer(input, answer) {
-  if (!state.decimalsEnabled && Number.isInteger(answer)) return input === answer;
-  return Math.abs(input - answer) <= getAnswerEpsilon();
+  return input === answer;
 }
 
 function roundTo(value, places) {
@@ -3872,11 +3917,6 @@ function formatNumberForDisplay(value) {
     ? roundTo(value, places).toFixed(places)
     : roundTo(value, places).toFixed(places).replace(/0+$/, "").replace(/\.$/, "");
   return text.replace(".", DECIMAL_SEPARATOR);
-}
-
-function getAnswerEpsilon() {
-  const places = Math.max(2, clamp(state.decimalPlaces, 1, 4));
-  return 1 / (10 ** places);
 }
 
 function setActiveByData(selector, key, value) {

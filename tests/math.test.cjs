@@ -8,10 +8,12 @@ const context = vm.createContext({
   document: { body: {}, getElementById: () => null },
   console
 });
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'tablas-apoyos.js'), 'utf8'), context);
 vm.runInContext(source.replace(/^init\(\);/m, '') + '\nglobalThis.gameState = state;', context);
 const state = context.gameState;
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'problemas.js'), 'utf8'), context);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'matematicas-extra.js'), 'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'fichas-pdf.js'), 'utf8'), context);
 for (const file of ['porcentajes.js', 'magnitudes.js', 'geometria.js', 'ampliacion.js', 'seguimiento.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context);
 const fraction = (n, d) => ({ numerator: String(n), denominator: String(d) });
 const teachingProblem = { answerExact: '5', solutionRevealed: true, problem: {
@@ -122,6 +124,33 @@ state.operationSettings.fractionCombined.enabled = true;
 state.online = { seed: 12345 };
 assert.equal(JSON.stringify(context.createOnlineOperation(8)), JSON.stringify(context.createOnlineOperation(8)));
 assert.equal(context.mergeOperationSettings({ mul: { enabled: true } }).fractionCombined.enabled, false);
+for(const [a,b,correct,wrong] of [[1.2,1.3,'1,56','1,6'],[999999999,999999999,'999999998000000001','999999998000000000'],[-2.25,2,'-4,5','-4,51']]){
+  const op=context.decorateOperation({kind:'mul',a,b});
+  assert.equal(context.operationSolutionHtml(op),correct);
+  assert.ok(context.isCorrectOperationAnswer(correct,op));
+  assert.ok(!context.isCorrectOperationAnswer(wrong,op));
+}
+assert.equal(context.isCorrectOperationAnswer('-2',context.decorateOperation({kind:'combined',expression:'2 x 3 - 8'})),true);
+state.decimalsEnabled=true;
+assert.equal(context.isCorrectOperationAnswer('0,001',{answer:0}),false);
+for(const places of [1,2,3]){
+  state.decimalPlaces=places;
+  for(let i=0;i<100;i++){
+    for(const key of ['addCarry','addNoCarry','subBorrow','subNoBorrow']){
+      const op=context.generateDecimalOperation(key,{digits:2}), scaled=[op.a,op.b].map(n=>Math.round(n*10**places));
+      const test=key.startsWith('add')?context.hasAdditionCarry:context.hasSubtractionBorrow;
+      assert.equal(test(...scaled),!key.includes('No'));
+      assert.ok(scaled.every(n=>String(n).length===places+2));
+    }
+    const div=context.generateHardDivision({maxDecimals:3,divisorMax:9});
+    assert.ok(context.isTerminatingDivisionWithinPlaces(div.a,div.b,places));
+    const combined=context.createBaseOperation('combinedAdv');
+    assert.ok(!combined.answerDisplay.includes('/'));
+    assert.ok(context.isCorrectOperationAnswer(combined.answerDisplay,combined));
+  }
+}
+assert.throws(()=>context.generateDivision({dividendMax:1,divisorMax:5}),/decimales/);
+state.decimalsEnabled=false;
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 for (const key of Object.keys(state.operationSettings)) {
   assert.ok(html.includes(`data-op="${key}"`), `Missing operation selector: ${key}`);
